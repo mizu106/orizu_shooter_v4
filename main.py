@@ -1,7 +1,9 @@
 # pygbag対応
 import asyncio
+import importlib
 import math
 import random
+import sys
 from pathlib import Path
 import pygame
 
@@ -11,6 +13,7 @@ ROOT = Path(__file__).resolve().parent
 PLAY_TOP, PLAY_BOTTOM = 88, HEIGHT - 36
 ENEMY_SIZE = 58
 LIFE_ICON_SIZE = 42
+BEST_SCORE_KEY = "orizu_shooter_v4_best_score"
 # スマホ対応用変数
 TOUCH_SHOOT_ZONE_X = WIDTH * 0.65
 TOUCH_MOVE_SPEED = 1.0
@@ -23,26 +26,30 @@ clock = pygame.time.Clock()
 font = pygame.font.Font(None, 34)       # 標準フォント
 small_font = pygame.font.Font(None, 24) # 小さいフォント
 big_font = pygame.font.Font(None, 72)   # 大きいフォント
-tour_font = pygame.font.Font(ROOT / "NotoSansJP-Bold.ttf", 30)  # 日本語用フォント
+tour_font = pygame.font.Font(ROOT / "NotoSansJP-Bold.ttf", 30)
 
-# ツアー告知用テキストと表示タイミングの設定
-TOUR_NOTICE_LINES = [
-    "花魁道中 参周年記念 単独巡業",
-    "「命の意味」",
-    "",
-    "11.01  【東京】浅草VAMPKIN",
-    "11.03  【静岡】浜松FORCE",
-    "11.07  【宮城】仙台spaceZero",
-    "11.08  【栃木】HEAVEN'S ROCK 宇都宮2/3",
-    "11.14  【愛知】名古屋DIVA",
-    "11.15  【大阪】堺東Goith",
-    "11.23  【福岡】福岡UTERO",
-    "11.28  【群馬】高崎Club JAMMERS",
-    "11.29  【千葉】柏ThumbUp",
-    "12.07  【東京】ZeppDiverCity"
-]
-TOUR_LINE_DELAY = 0.28
-TOUR_SLIDE_TIME = 0.65
+
+def is_web_platform() -> bool:
+    return getattr(sys, "platform") == "emscripten"
+
+
+def load_best_score():
+    if not is_web_platform():
+        return 0
+
+    browser_platform = importlib.import_module("platform")
+    storage = getattr(getattr(browser_platform, "window"), "localStorage")
+    stored_score = storage.getItem(BEST_SCORE_KEY)
+    return int(stored_score) if stored_score else 0
+
+
+def save_best_score(score):
+    if not is_web_platform():
+        return
+
+    browser_platform = importlib.import_module("platform")
+    storage = getattr(getattr(browser_platform, "window"), "localStorage")
+    storage.setItem(BEST_SCORE_KEY, str(score))
 
 # 画像読み込みとスケーリング用関数
 def load_scaled(filename, max_w, max_h):
@@ -71,7 +78,7 @@ class Player:
 
     @property
     def hitbox(self):
-        return pygame.Rect(self.rect.centerx-28, self.rect.centery-38, 56, 76)
+        return pygame.Rect(self.rect.centerx-17, self.rect.centery-24, 34, 48)
 
     def update(self, dt, keys):
         dx = int(bool(keys[pygame.K_RIGHT] or keys[pygame.K_d])) - int(bool(keys[pygame.K_LEFT] or keys[pygame.K_a]))
@@ -89,8 +96,14 @@ class Player:
 
     # 描画用メソッド
     def draw(self):
+        previous_clip = screen.get_clip()
+        screen.set_clip(pygame.Rect(0, PLAY_TOP, WIDTH, PLAY_BOTTOM - PLAY_TOP))
         if self.invuln <= 0 or int(self.invuln * 12) % 2 == 0:
             screen.blit(self.image, self.rect)
+        screen.set_clip(previous_clip)
+        pygame.draw.circle(screen, (24, 10, 28), self.hitbox.center, 10)
+        pygame.draw.circle(screen, (255, 245, 200), self.hitbox.center, 7, 2)
+        pygame.draw.circle(screen, (255, 88, 125), self.hitbox.center, 3)
     
     # 画面端補正用メソッド
     def keep_inside_screen(self):
@@ -111,23 +124,79 @@ class Player:
 # 弾丸クラス
 class Bullet:
     def __init__(self, x, y):
-        self.rect = pygame.Rect(x, y-14, 38, 28)
-        self.speed = 760
+        self.rect = pygame.Rect(x, y-20, 52, 40)
+        self.speed = 650
 
     def update(self, dt): self.rect.x += int(self.speed * dt)
 
     def draw(self):
         x, y = self.rect.left, self.rect.centery
-        pivot = (x+3, y)
-        colors = [(214,53,72),(244,179,77),(248,232,157),(105,188,164),(74,126,154)]
+        pivot = (x+5, y)
+        colors = [(255, 72, 98), (255, 169, 77), (255, 245, 161), (137, 238, 210), (105, 183, 255)]
         for i, color in enumerate(colors):
-            a = -1.15 + i * 2.30 / len(colors)
-            b = -1.15 + (i+1) * 2.30 / len(colors)
-            p1 = (int(pivot[0]+math.cos(a)*31), int(pivot[1]+math.sin(a)*31))
-            p2 = (int(pivot[0]+math.cos(b)*31), int(pivot[1]+math.sin(b)*31))
+            a = -1.05 + i * 2.10 / len(colors)
+            b = -1.05 + (i+1) * 2.10 / len(colors)
+            p1 = (int(pivot[0]+math.cos(a)*43), int(pivot[1]+math.sin(a)*43))
+            p2 = (int(pivot[0]+math.cos(b)*43), int(pivot[1]+math.sin(b)*43))
             pygame.draw.polygon(screen, color, [pivot, p1, p2])
-        pygame.draw.arc(screen, (255,241,200), pygame.Rect(x-28,y-31,64,62), -1.15, 1.15, 3)
-        pygame.draw.circle(screen, (117,67,45), pivot, 4)
+        pygame.draw.arc(screen, (255, 250, 220), pygame.Rect(x-31, y-39, 82, 78), -1.05, 1.05, 4)
+        pygame.draw.circle(screen, (255, 255, 230), pivot, 6)
+        pygame.draw.line(screen, (255, 255, 230), (x+7, y), (x+46, y), 2)
+
+
+class BurstEffect:
+    def __init__(self, center, color, max_radius=44):
+        self.x, self.y = center
+        self.color = color
+        self.max_radius = max_radius
+        self.age = 0.0
+        self.duration = 0.42
+        self.particles = [
+            (random.uniform(0, math.tau), random.uniform(45, 165), random.randint(2, 4))
+            for _ in range(10)
+        ]
+
+    def update(self, dt):
+        self.age += dt
+
+    def draw(self):
+        progress = min(1.0, self.age / self.duration)
+        fade = 1.0 - progress
+        color = tuple(int(channel * fade) for channel in self.color)
+        center = (int(self.x), int(self.y))
+        radius = max(1, int(self.max_radius * progress))
+        pygame.draw.circle(screen, color, center, radius, 3)
+        pygame.draw.circle(screen, (255, 245, 190), center, max(1, radius // 3), 2)
+
+        for angle, speed, size in self.particles:
+            distance = speed * self.age
+            point = (
+                int(self.x + math.cos(angle) * distance),
+                int(self.y + math.sin(angle) * distance),
+            )
+            pygame.draw.circle(screen, color, point, max(1, int(size * fade)))
+
+
+class FloatingText:
+    def __init__(self, text, center, color):
+        self.text = text
+        self.x, self.y = center
+        self.color = color
+        self.age = 0.0
+        self.duration = 1.1
+
+    def update(self, dt):
+        self.age += dt
+
+    def draw(self):
+        text_surface = tour_font.render(self.text, True, self.color)
+        text_rect = text_surface.get_rect(
+            center=(int(self.x), int(self.y - self.age * 28))
+        )
+        shadow_surface = tour_font.render(self.text, True, (32, 12, 28))
+        shadow_rect = text_rect.move(2, 2)
+        screen.blit(shadow_surface, shadow_rect)
+        screen.blit(text_surface, text_rect)
 
 # 敵クラス
 class Enemy:
@@ -156,11 +225,13 @@ class Enemy:
 # 敵編隊のリーダークラス
 class Formation:
     """Leader trajectory shared by all enemies in one formation."""
-    def __init__(self, pattern, base_y, speed, hp):
+    def __init__(self, pattern, base_y, speed, hp, member_count):
         self.pattern, self.base_y, self.speed, self.hp = pattern, base_y, speed, hp
         self.age = 0.0
         self.start_x = WIDTH + 100
         self.phase = random.uniform(0, math.tau)
+        self.remaining = member_count
+        self.escaped = False
 
     def update(self, dt): self.age += dt
 
@@ -198,18 +269,20 @@ def spawn_formation(level):
     shape_name = random.choice(tuple(FORMATION_SHAPES))
     margin = 145 if pattern in ("wide_sine", "dive") else 95
     base_y = random.randint(PLAY_TOP+margin, PLAY_BOTTOM-margin)
-    leader = Formation(pattern, base_y, random.randint(120,170)+level*7, 1+level//5)
+    shape = FORMATION_SHAPES[shape_name]
+    speed = random.randint(100, 130) + min(level - 1, 15) * 6
+    hp = 1 + (level - 1) // 8
+    leader = Formation(pattern, base_y, speed, hp, len(shape))
     # Small launch delays make staggered flights feel less rigid.
-    members = [Enemy(leader, ox, oy, i*0.035) for i,(ox,oy) in enumerate(FORMATION_SHAPES[shape_name])]
+    members = [Enemy(leader, ox, oy, i*0.035) for i,(ox,oy) in enumerate(shape)]
     return leader, members
 
 # ゲームのリセット処理
 def reset():
-    return Player(), [], [], [], 0, 0.0, 0.4, False
+    return Player(), [], [], [], 0, 0.0, 2.0, False
 
 # ゲームオーバー画面の描画処理
-def draw_game_over(game_over_elapsed):
-    # ゲーム画面を暗くする半透明レイヤー
+def draw_game_over(score, best_score):
     shade = pygame.Surface(
         (WIDTH, HEIGHT),
         pygame.SRCALPHA,
@@ -217,79 +290,25 @@ def draw_game_over(game_over_elapsed):
     shade.fill((10, 5, 18, 210))
     screen.blit(shade, (0, 0))
 
-    # ゲームオーバー見出し
-    title_surface = tour_font.render(
-        "おいでなんし～",
-        True,
-        (255, 170, 210),
-    )
-    title_rect = title_surface.get_rect(
-        center=(WIDTH // 2, 575),
-    )
+    title_surface = big_font.render("GAME OVER", True, (255, 170, 210))
+    title_rect = title_surface.get_rect(center=(WIDTH // 2, 155))
     screen.blit(title_surface, title_rect)
 
-    # 告知表示位置
-    notice_start_y = 50
-    notice_spacing = 40
+    score_label = tour_font.render("最終スコア", True, (255, 240, 250))
+    score_value = big_font.render(f"{score:06d}", True, (255, 245, 190))
+    best_label = tour_font.render("自己ベスト", True, (255, 210, 230))
+    best_value = big_font.render(f"{best_score:06d}", True, (255, 170, 210))
+    screen.blit(score_label, score_label.get_rect(center=(WIDTH // 2, 255)))
+    screen.blit(score_value, score_value.get_rect(center=(WIDTH // 2, 325)))
+    screen.blit(best_label, best_label.get_rect(center=(WIDTH // 2, 420)))
+    screen.blit(best_value, best_value.get_rect(center=(WIDTH // 2, 490)))
 
-    # 1行ずつ右からスライドさせる
-    for index, text in enumerate(TOUR_NOTICE_LINES):
-        line_start_time = index * TOUR_LINE_DELAY
-
-        progress = (
-            game_over_elapsed - line_start_time
-        ) / TOUR_SLIDE_TIME
-
-        # この行の開始時刻になるまでは表示しない
-        if progress < 0:
-            continue
-
-        # 1.0を超えないようにする
-        progress = min(progress, 1.0)
-
-        # 最初は速く、最後はゆっくり止まる
-        eased = 1.0 - (1.0 - progress) ** 3
-
-        # 最終行だけ色を変える
-        if index == len(TOUR_NOTICE_LINES) - 1:
-            text_color = (255, 110, 175)
-        else:
-            text_color = (255, 240, 250)
-
-        text_surface = tour_font.render(
-            text,
-            True,
-            text_color,
-        )
-
-        # 画面右外から中央へ移動
-        start_x = WIDTH + text_surface.get_width()
-        target_x = WIDTH // 2
-
-        current_x = (
-            start_x
-            + (target_x - start_x) * eased
-        )
-
-        current_y = (
-            notice_start_y
-            + index * notice_spacing
-        )
-
-        text_rect = text_surface.get_rect(
-            center=(int(current_x), current_y),
-        )
-        screen.blit(text_surface, text_rect)
-
-    # リスタート案内
     restart_surface = small_font.render(
         "Press R to restart",
         True,
         (220, 210, 230),
     )
-    restart_rect = restart_surface.get_rect(
-        center=(WIDTH // 2, HEIGHT - 55),
-    )
+    restart_rect = restart_surface.get_rect(center=(WIDTH // 2, HEIGHT - 55))
     screen.blit(restart_surface, restart_rect)
 
 # Main関数
@@ -304,14 +323,18 @@ async def main():
         wave_timer,
         game_over,
     ) = reset()
-     
-     # スマホ対応用初期化部
+
+    best_score = load_best_score()
+    wave_number = 0
+    combo_count = 0
+    effects = []
+    floating_texts = []
+
+    # スマホ対応用初期化部
     touch_moving = False
     touch_shooting = False
     touch_target_x = 0
     touch_target_y = 0
-    # ゲームオーバー時の経過時間を管理する変数
-    game_over_elapsed = 0.0
     # ゲームループ制御用のフラグ
     running = True
     
@@ -335,7 +358,10 @@ async def main():
                         wave_timer,
                         game_over,
                     ) = reset()
-                    game_over_elapsed = 0.0
+                    wave_number = 0
+                    combo_count = 0
+                    effects.clear()
+                    floating_texts.clear()
 
             # スマホ操作用前処理
             if event.type == pygame.FINGERDOWN:
@@ -370,7 +396,6 @@ async def main():
         keys = pygame.key.get_pressed()
         if not game_over:
             elapsed += dt
-            level = 1 + score // 2000
             # キーボード操作の座標移動処理
             player.update(dt, keys)
             # スマホのタッチ操作の座標移動処理
@@ -410,10 +435,11 @@ async def main():
             # 敵のウェーブ生成処理
             wave_timer -= dt
             if wave_timer <= 0:
-                formation, members = spawn_formation(level)
+                wave_number += 1
+                formation, members = spawn_formation(wave_number)
                 formations.append(formation)
                 enemies.extend(members)
-                wave_timer = max(1.15, 2.6 - level*0.08)
+                wave_timer = max(2.0, 3.4 - wave_number * 0.08)
 
             for f in formations: f.update(dt)
             for b in bullets: b.update(dt)
@@ -427,23 +453,58 @@ async def main():
                     bullets.remove(b)
                     if hit.hp <= 0:
                         enemies.remove(hit)
+                        hit_formation = hit.formation
+                        hit_formation.remaining -= 1
                         score += 100
+                        effects.append(BurstEffect(hit.rect.center, (255, 170, 72)))
+                        if hit_formation.remaining == 0 and not hit_formation.escaped:
+                            combo_count += 1
+                            bonus = 200 + min(combo_count - 1, 4) * 100
+                            score += bonus
+                            floating_texts.append(
+                                FloatingText(
+                                    f"編隊撃破 +{bonus}  COMBO x{combo_count}",
+                                    (WIDTH // 2, HEIGHT // 2 - 60),
+                                    (255, 225, 125),
+                                )
+                            )
             # 画面外の弾丸を削除する処理
             bullets[:] = [b for b in bullets if b.rect.left < WIDTH]
             for e in enemies[:]:
                 if e.active and e.rect.right < 0:
+                    e.formation.escaped = True
+                    e.formation.remaining -= 1
+                    combo_count = 0
                     enemies.remove(e)
                 elif e.active and player.invuln <= 0 and e.rect.colliderect(player.hitbox):
                     enemies.remove(e)
                     player.hp -= 1
                     player.invuln = 1.2
+                    effects.append(BurstEffect(player.hitbox.center, (255, 76, 130), 34))
+                    floating_texts.append(
+                        FloatingText(
+                            "接触！ LIFE -1",
+                            (player.hitbox.centerx, max(PLAY_TOP + 18, player.hitbox.top - 12)),
+                            (255, 145, 180),
+                        )
+                    )
 
             formations[:] = [f for f in formations if any(e.formation is f for e in enemies)]
             if player.hp <= 0:
                 game_over = True
-        # ゲームオーバー時の経過時間更新処理
-        else:
-            game_over_elapsed += dt
+                if score > best_score:
+                    best_score = score
+                    save_best_score(best_score)
+
+        for effect in effects:
+            effect.update(dt)
+        effects[:] = [effect for effect in effects if effect.age < effect.duration]
+        for floating_text in floating_texts:
+            floating_text.update(dt)
+        floating_texts[:] = [
+            floating_text for floating_text in floating_texts
+            if floating_text.age < floating_text.duration
+        ]
         
         # 現在の更新処理
         screen.fill((19,15,38))
@@ -451,6 +512,7 @@ async def main():
         pygame.draw.rect(screen,(190,64,112),(0,85,WIDTH,2))
         for b in bullets: b.draw()
         for e in enemies: e.draw()
+        for effect in effects: effect.draw()
         
         # スマホ操作用半透明ボタン
         touch_layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA,)
@@ -465,13 +527,16 @@ async def main():
         player.draw()
         screen.blit(font.render(f"SCORE  {score:06d}",True,(255,240,250)),(24,22))
         screen.blit(font.render("LIFE",True,(255,105,155)),(350,25))
+        screen.blit(font.render(f"WAVE  {wave_number:02d}",True,(255,210,150)),(790,22))
         for life_index in range(max(0, player.hp)):
             life_x = 425 + life_index * (LIFE_ICON_SIZE + 6)
             screen.blit(LIFE_IMAGE, (life_x, 17))
         screen.blit(small_font.render("MOVE: Arrow / WASD    SHOT: Space / Z    EXIT: Esc",True,(205,195,225)),(24,HEIGHT-29))
+        for floating_text in floating_texts:
+            floating_text.draw()
         # ゲームオーバー時の描画処理
         if game_over:
-            draw_game_over(game_over_elapsed)
+            draw_game_over(score, best_score)
 
         # 画面更新処理
         pygame.display.flip()
